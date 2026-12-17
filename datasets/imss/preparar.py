@@ -266,12 +266,31 @@ def catalog_coverage(db, release):
     return checks
 
 
+def trailing_fragment(path, header):
+    """Return the bytes after the last line end if they are not a complete row.
+
+    asg-2025-01-31.csv ends in a stray "0" after its last complete line. A final
+    line without a line end is kept when it has as many fields as the header.
+    """
+    size = path.stat().st_size
+    with path.open("rb") as stream:
+        stream.seek(max(0, size - 1024 * 1024))
+        tail = stream.read()
+    if tail.endswith(b"\n"):
+        return b""
+    if b"\n" not in tail:
+        raise ValueError(f"{path.name}: no se encontró el final de la última fila")
+    fragment = tail[tail.rindex(b"\n") + 1:]
+    return b"" if fragment.count(b"|") == header.count(b"|") else fragment
+
+
 def normalize_csv(path, target):
-    """Write the CSV as UTF-8 and repair lines that end in CR CR LF.
+    """Write the CSV as UTF-8 and repair known line-end defects.
 
     Some IMSS files (2017-2018) have a stray CR before the line end. The fields
-    are complete; only the extra CR is removed. Returns the encoding read and
-    the number of repaired lines.
+    are complete; only the extra CR is removed. An incomplete fragment after
+    the last line end is dropped. Returns the encoding read, the number of
+    repaired lines and the dropped fragment (None when there is none).
     """
     with path.open("rb") as stream:
         header = stream.readline()
@@ -280,11 +299,14 @@ def normalize_csv(path, target):
         encoding = "utf-8-sig"
     except UnicodeDecodeError:
         encoding = "latin-1"
+    fragment = trailing_fragment(path, header)
+    remaining = path.stat().st_size - len(fragment)
     decoder = codecs.getincrementaldecoder(encoding)()
     repaired = 0
     carry = b""
     with path.open("rb") as original, target.open("w", encoding="utf-8", newline="") as converted:
-        while chunk := original.read(16 * 1024 * 1024):
+        while remaining and (chunk := original.read(min(remaining, 16 * 1024 * 1024))):
+            remaining -= len(chunk)
             data = carry + chunk
             # Hold back trailing CRs so a CR CR LF split between chunks is seen whole.
             end = len(data.rstrip(b"\r"))
@@ -292,13 +314,14 @@ def normalize_csv(path, target):
             repaired += data.count(b"\r\r\n")
             converted.write(decoder.decode(data.replace(b"\r\r\n", b"\r\n")))
         converted.write(decoder.decode(carry, final=True))
-    return encoding.removesuffix("-sig"), repaired
+    dropped = fragment.decode(encoding.removesuffix("-sig")) if fragment else None
+    return encoding.removesuffix("-sig"), repaired, dropped
 
 
 def monthly_stage(db, path, period, stage):
     source = identify(path)
     csv_path = stage.with_suffix(".csv")
-    encoding, repaired = normalize_csv(path, csv_path)
+    encoding, repaired, dropped = normalize_csv(path, csv_path)
 
     fields = ", ".join(map(quote, (*DIMENSIONS, *MEASURES)))
     db.execute(f"""
@@ -353,6 +376,7 @@ def monthly_stage(db, path, period, stage):
             "all_measure_totals_reconciled": True,
             "source_encoding": encoding,
             "line_endings_repaired": repaired,
+            "trailing_fragment_removed": dropped,
         },
     }
 

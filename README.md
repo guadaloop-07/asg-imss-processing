@@ -45,7 +45,9 @@ including the literal employer size code `NA`.
 
 Each source CSV is converted to UTF-8 before it is read. Some 2017 and 2018 files have
 lines that end in CR CR LF; the extra CR is removed and the number of repaired lines
-is recorded in the manifest as `line_endings_repaired`.
+is recorded in the manifest as `line_endings_repaired`. `asg-2025-01-31.csv` ends
+in a stray `0` after its last complete line; an incomplete fragment after the last
+line end is dropped and recorded as `trailing_fragment_removed`.
 
 Month selection uses the YYYY-MM part of the filename. This also supports
 historical names such as `asg-2011-02-29.csv`, which has an invalid day but a
