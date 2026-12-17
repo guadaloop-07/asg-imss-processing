@@ -1,6 +1,7 @@
 """Build a versioned delivery from monthly IMSS source files."""
 
 import argparse
+import codecs
 import csv
 import hashlib
 import json
@@ -10,7 +11,6 @@ import tomllib
 from collections import defaultdict
 from datetime import date, datetime, timezone
 from pathlib import Path
-from shutil import copyfileobj
 from tempfile import TemporaryDirectory
 
 import duckdb
@@ -266,18 +266,39 @@ def catalog_coverage(db, release):
     return checks
 
 
-def monthly_stage(db, path, period, stage):
-    source = identify(path)
+def normalize_csv(path, target):
+    """Write the CSV as UTF-8 and repair lines that end in CR CR LF.
+
+    Some IMSS files (2017-2018) have a stray CR before the line end. The fields
+    are complete; only the extra CR is removed. Returns the encoding read and
+    the number of repaired lines.
+    """
     with path.open("rb") as stream:
         header = stream.readline()
     try:
         header.decode("utf-8-sig")
-        csv_path = path
+        encoding = "utf-8-sig"
     except UnicodeDecodeError:
-        csv_path = stage.with_suffix(".csv")
-        with path.open(encoding="latin-1", newline="") as original:
-            with csv_path.open("w", encoding="utf-8", newline="") as converted:
-                copyfileobj(original, converted, 1024 * 1024)
+        encoding = "latin-1"
+    decoder = codecs.getincrementaldecoder(encoding)()
+    repaired = 0
+    carry = b""
+    with path.open("rb") as original, target.open("w", encoding="utf-8", newline="") as converted:
+        while chunk := original.read(16 * 1024 * 1024):
+            data = carry + chunk
+            # Hold back trailing CRs so a CR CR LF split between chunks is seen whole.
+            end = len(data.rstrip(b"\r"))
+            data, carry = data[:end], data[end:]
+            repaired += data.count(b"\r\r\n")
+            converted.write(decoder.decode(data.replace(b"\r\r\n", b"\r\n")))
+        converted.write(decoder.decode(carry, final=True))
+    return encoding.removesuffix("-sig"), repaired
+
+
+def monthly_stage(db, path, period, stage):
+    source = identify(path)
+    csv_path = stage.with_suffix(".csv")
+    encoding, repaired = normalize_csv(path, csv_path)
 
     fields = ", ".join(map(quote, (*DIMENSIONS, *MEASURES)))
     db.execute(f"""
@@ -285,8 +306,7 @@ def monthly_stage(db, path, period, stage):
         SELECT {fields}
         FROM read_csv(?, delim='|', header=true, all_varchar=true, nullstr='', sample_size=1)
     """, [str(csv_path)])
-    if csv_path != path:
-        csv_path.unlink()
+    csv_path.unlink()
 
     # DuckDB can round a decimal cast. Check the source precision first.
     too_precise = db.execute(
@@ -331,6 +351,8 @@ def monthly_stage(db, path, period, stage):
             "ta_source_total": source_totals[MEASURES.index("ta")],
             "ta_output_total": output_totals[MEASURES.index("ta")],
             "all_measure_totals_reconciled": True,
+            "source_encoding": encoding,
+            "line_endings_repaired": repaired,
         },
     }
 

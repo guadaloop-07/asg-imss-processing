@@ -1,0 +1,12 @@
+# Second pilot. It covers the first and last months of the historical
+# profile, every download date evidence type, a UTF-8 source (2023-02),
+# the 30-column layout (2026-05, 2026-11) and the merge of an annual file.
+version = "0.2.0-pilot"
+
+[periodos]
+meses = ["2012-01", "2020-06", "2023-02", "2026-05", "2026-11"]
+
+[salida]
+formato = "parquet"
+compresion = "zstd"
+archivo_por = "anio"

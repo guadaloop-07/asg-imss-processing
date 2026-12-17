@@ -1,0 +1,11 @@
+# Third pilot: the second pilot plus 2017-10, one of the files with lines
+# that end in CR CR LF.
+version = "0.3.0-pilot"
+
+[periodos]
+meses = ["2012-01", "2017-10", "2020-06", "2023-02", "2026-05", "2026-11"]
+
+[salida]
+formato = "parquet"
+compresion = "zstd"
+archivo_por = "anio"

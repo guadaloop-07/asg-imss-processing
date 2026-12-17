@@ -1,8 +1,8 @@
 version = "1.0.0"
 
 [periodos]
-desde = "2011-01"
-hasta = "ultimo_disponible"
+desde = "2012-01"
+hasta = "2026-11"
 
 [salida]
 formato = "parquet"
