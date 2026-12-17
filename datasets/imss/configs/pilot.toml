@@ -1,0 +1,9 @@
+version = "0.1.0-pilot"
+
+[periodos]
+meses = ["2011-01", "2026-10"]
+
+[salida]
+formato = "parquet"
+compresion = "zstd"
+archivo_por = "mes"

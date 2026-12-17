@@ -1,0 +1,10 @@
+version = "1.0.0"
+
+[periodos]
+desde = "2011-01"
+hasta = "ultimo_disponible"
+
+[salida]
+formato = "parquet"
+compresion = "zstd"
+archivo_por = "anio"
